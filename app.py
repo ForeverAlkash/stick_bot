@@ -63,6 +63,13 @@ async def handle_sticker_trigger(event):
     await run_add_sticker(event)
 
 
+@client.on(events.NewMessage(from_users='me', pattern=r'!фото'))
+async def handle_sticker_to_photo(event):
+    """!фото в ответ на стикер — превращает его в GIF/фото"""
+    from handlers.sticker_control import sticker_to_photo
+    await sticker_to_photo(event, client)
+
+
 @client.on(events.NewMessage(from_users='me', pattern=r'!айди'))
 async def handle_sticker_id(event):
     """Показывает document id стикера, на который дан ответ"""

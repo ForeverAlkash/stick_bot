@@ -220,6 +220,78 @@ async def add_document_to_set(client, event, input_doc, emoji, stickerset_name, 
             raise
 
 
+async def sticker_to_photo(event, client):
+    """Конвертирует стикер обратно в медиа: видео-стикер -> GIF, статичный -> фото"""
+    try:
+        if not event.reply_to_msg_id:
+            error_msg = await event.reply('Ответь этой командой на стикер!')
+            asyncio.create_task(delete_message_after(error_msg, 5))
+            return
+
+        replied_msg = await client.get_messages(event.chat_id, ids=event.reply_to_msg_id)
+        doc = replied_msg.sticker if replied_msg and replied_msg.media else None
+
+        if not doc:
+            error_msg = await event.reply('В сообщении нет стикера!')
+            asyncio.create_task(delete_message_after(error_msg, 5))
+            return
+
+        mime = doc.mime_type or ''
+        logger.info(f'Конвертация стикера (id={doc.id}, mime={mime})')
+
+        if mime == 'application/x-tgsticker' or (doc.name or '').endswith('.tgs'):
+            error_msg = await event.reply('Lottie-стикеры (.tgs) конвертировать не умею 😔')
+            asyncio.create_task(delete_message_after(error_msg, 8))
+            return
+
+        file_path = await client.download_media(doc)
+        logger.info(f'Скачан стикер: {file_path}')
+
+        try:
+            if mime == 'video/webm' or (file_path or '').endswith('.webm'):
+                # Видео-стикер -> GIF (палитра для качества, зацикленный)
+                out_path = 'sticker.gif'
+                cmd = [
+                    'ffmpeg', '-y', '-i', file_path,
+                    '-vf', 'fps=20,scale=512:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse',
+                    '-loop', '0',
+                    out_path
+                ]
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                if result.returncode != 0:
+                    raise Exception(f'ffmpeg ошибка: {result.stderr[:200]}')
+
+                await client.send_file(event.chat_id, out_path, force_document=False,
+                                       reply_to=event.reply_to_msg_id)
+                logger.info('✅ GIF из стикера отправлен')
+            else:
+                # Статичный стикер (webp/png) -> фото
+                out_path = 'sticker.png'
+                cmd = ['ffmpeg', '-y', '-i', file_path, out_path]
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                if result.returncode != 0:
+                    raise Exception(f'ffmpeg ошибка: {result.stderr[:200]}')
+
+                await client.send_file(event.chat_id, out_path, force_document=True,
+                                       reply_to=event.reply_to_msg_id)
+                logger.info('✅ Фото из стикера отправлено')
+
+        finally:
+            for temp_file in [file_path, 'sticker.gif', 'sticker.png']:
+                if temp_file:
+                    try:
+                        if os.path.exists(temp_file):
+                            os.remove(temp_file)
+                    except Exception as file_err:
+                        logger.warning(f'Не удалось удалить {temp_file}: {file_err}')
+
+    except Exception as e:
+        logger.error(f'Ошибка конвертации стикера: {e}', exc_info=True)
+        cleanup_temp_files()
+        error_msg = await event.reply(f'Ошибка: {str(e)}')
+        asyncio.create_task(delete_message_after(error_msg, 5))
+
+
 async def add_sticker_to_set(event, client, stickerset_name, stickerset_title, channel_id=None):
     """Добавляет стикер (статичный или анимированный WEBM VP9) в стикерпак
 
