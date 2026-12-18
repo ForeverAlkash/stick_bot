@@ -6,6 +6,7 @@ from telethon.tl.types import (
     DocumentAttributeImageSize,
     DocumentAttributeVideo,
     DocumentAttributeSticker,
+    DocumentAttributeFilename,
     MessageMediaDocument,
 )
 from telethon.tl.functions.stickers import (
@@ -237,9 +238,11 @@ async def sticker_to_photo(event, client):
             return
 
         mime = doc.mime_type or ''
-        logger.info(f'Конвертация стикера (id={doc.id}, mime={mime})')
+        filename = next((attr.file_name for attr in doc.attributes
+                         if isinstance(attr, DocumentAttributeFilename)), '') or ''
+        logger.info(f'Конвертация стикера (id={doc.id}, mime={mime}, file={filename})')
 
-        if mime == 'application/x-tgsticker' or (doc.name or '').endswith('.tgs'):
+        if mime == 'application/x-tgsticker' or filename.endswith('.tgs'):
             error_msg = await event.reply('Lottie-стикеры (.tgs) конвертировать не умею 😔')
             asyncio.create_task(delete_message_after(error_msg, 8))
             return
