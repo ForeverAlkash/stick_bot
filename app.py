@@ -27,9 +27,9 @@ else:
 
 client = TelegramClient('session', API_ID, API_HASH)
 
-# (Опционально) короткое имя стикерпака-триггера: любой стикер из него,
-# отправленный в ответ на медиа, добавляет это медиа в стикерсет
-TRIGGER_STICKERSET = os.getenv('TRIGGER_STICKERSET', '')
+# (Опционально) document id конкретного стикера-триггера: ответ этим стикером
+# на медиа добавляет это медиа в стикерсет. Узнать id: ответь на стикер командой !айди
+TRIGGER_STICKER_ID = os.getenv('TRIGGER_STICKER_ID', '')
 
 
 def run_add_sticker(event):
@@ -51,25 +51,35 @@ async def handle_sticker_command(event):
 
 @client.on(events.NewMessage(from_users='me', outgoing=True))
 async def handle_sticker_trigger(event):
-    """Активация стикером: ответ стикером из пака-триггера на медиа = добавить в стикерсет"""
-    if not TRIGGER_STICKERSET:
+    """Активация стикером: ответ конкретным стикером-триггером на медиа = добавить в стикерсет"""
+    if not TRIGGER_STICKER_ID:
         return
     if not event.reply_to_msg_id or not event.sticker:
         return
-
-    from telethon.tl.types import DocumentAttributeSticker
-
-    doc = event.sticker
-    if not doc:
+    if event.sticker.id != int(TRIGGER_STICKER_ID):
         return
 
-    for attr in doc.attributes:
-        if isinstance(attr, DocumentAttributeSticker) and attr.stickerset:
-            short_name = getattr(attr.stickerset, 'short_name', '')
-            if short_name == TRIGGER_STICKERSET:
-                logger.info(f'🎯 Активация стикером из пака {TRIGGER_STICKERSET}')
-                await run_add_sticker(event)
-            return
+    logger.info(f'🎯 Активация стикером-триггером (id={event.sticker.id})')
+    await run_add_sticker(event)
+
+
+@client.on(events.NewMessage(from_users='me', pattern=r'!айди'))
+async def handle_sticker_id(event):
+    """Показывает document id стикера, на который дан ответ"""
+    if not event.reply_to_msg_id:
+        error_msg = await event.reply('Ответь этой командой на стикер!')
+        asyncio.create_task(delete_message_after(error_msg, 5))
+        return
+
+    replied_msg = await client.get_messages(event.chat_id, ids=event.reply_to_msg_id)
+    doc = replied_msg.document if replied_msg and replied_msg.media else None
+
+    if not doc:
+        error_msg = await event.reply('В сообщении нет стикера/документа!')
+        asyncio.create_task(delete_message_after(error_msg, 5))
+        return
+
+    await event.reply(f'Стикер id: {doc.id}')
 
 async def main():
     """Главная функция бота."""
