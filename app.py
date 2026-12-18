@@ -27,14 +27,49 @@ else:
 
 client = TelegramClient('session', API_ID, API_HASH)
 
+# (Опционально) короткое имя стикерпака-триггера: любой стикер из него,
+# отправленный в ответ на медиа, добавляет это медиа в стикерсет
+TRIGGER_STICKERSET = os.getenv('TRIGGER_STICKERSET', '')
+
+
+def run_add_sticker(event):
+    """Общий запуск добавления стикера из обработчиков"""
+    from handlers.sticker_control import add_sticker_to_set
+    return add_sticker_to_set(
+        event, client,
+        stickerset_name=STICKERSET_NAME,
+        stickerset_title=STICKERSET_TITLE,
+        channel_id=CHANNEL_ID
+    )
+
+
 @client.on(events.NewMessage(from_users='me', pattern=r'!спизжено'))
 async def handle_sticker_command(event):
     """Обработчик команды !спизжено"""
-    from handlers.sticker_control import add_sticker_to_set
-    stickerset_name = STICKERSET_NAME
-    stickerset_title = STICKERSET_TITLE
-    channel_id = CHANNEL_ID
-    await add_sticker_to_set(event, client, stickerset_name, stickerset_title, channel_id=channel_id)
+    await run_add_sticker(event)
+
+
+@client.on(events.NewMessage(from_users='me', outgoing=True))
+async def handle_sticker_trigger(event):
+    """Активация стикером: ответ стикером из пака-триггера на медиа = добавить в стикерсет"""
+    if not TRIGGER_STICKERSET:
+        return
+    if not event.reply_to_msg_id or not event.sticker:
+        return
+
+    from telethon.tl.types import DocumentAttributeSticker
+
+    doc = event.sticker
+    if not doc:
+        return
+
+    for attr in doc.attributes:
+        if isinstance(attr, DocumentAttributeSticker) and attr.stickerset:
+            short_name = getattr(attr.stickerset, 'short_name', '')
+            if short_name == TRIGGER_STICKERSET:
+                logger.info(f'🎯 Активация стикером из пака {TRIGGER_STICKERSET}')
+                await run_add_sticker(event)
+            return
 
 async def main():
     """Главная функция бота."""
